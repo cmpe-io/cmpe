@@ -1,0 +1,38 @@
+# Split / canary candidate for the text modality (role: primary). Several
+# primaries of the same modality share live traffic by `weight`; the orchestrator
+# routes each request deterministically by request_id, so a given request always
+# lands on the same version (stable A/B).
+#
+# Ships INERT at weight 0 — it serves no traffic until you raise its weight, e.g.
+# a 90/10 canary:
+#   kubectl -n cmpe patch mgraph text-pipeline    --type merge -p '{"spec":{"weight":90}}'
+#   kubectl -n cmpe patch mgraph text-pipeline-v2 --type merge -p '{"spec":{"weight":10}}'
+# Weights are relative (shares of their sum), they need not total 100.
+#
+# This candidate drops roberta-offensive (3 of 4 nodes) so its decisions differ
+# from the primary — compare cmpe_pipeline_decisions_total{pipeline=...} in Grafana.
+apiVersion: cmpe.io/v1alpha1
+kind: ModerationGraph
+metadata:
+  name: text-pipeline-v2
+  labels:
+    app.kubernetes.io/part-of: cmpe
+spec:
+  modality: text
+  nodes:
+    moderation-bert-v1:
+      analyzer: moderation-bert-v1-analyzer
+      model: moderation-bert
+      version: "1"
+      order: 1
+    text-toxicity-v1:
+      analyzer: text-toxicity-v1-analyzer
+      model: text-toxicity
+      version: "1"
+      order: 2
+      required: true
+    roberta-hate-v1:
+      analyzer: roberta-hate-v1-analyzer
+      model: roberta-hate
+      version: "1"
+      order: 3

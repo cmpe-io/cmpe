@@ -1,0 +1,18 @@
+{{- range $name, $a := .Values.analyzers }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+    cmpe.model: {{ $a.model.name }}
+spec:
+  selector:
+    {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+{{- end }}

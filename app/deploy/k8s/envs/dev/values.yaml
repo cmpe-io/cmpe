@@ -1,0 +1,9 @@
+# dev overlay — apply with:
+#   helm upgrade --install cmpe deploy/k8s/charts/cmpe \
+#     -n cmpe --create-namespace \
+#     -f deploy/k8s/envs/dev/values.yaml
+#
+# Only the values that differ from chart defaults live here.
+
+admin:
+  token: changeme            # fine for a throwaway dev cluster; rotate for anything real

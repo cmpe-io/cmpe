@@ -1,0 +1,39 @@
+apiVersion: cmpe.io/v1
+kind: ChartManifest
+
+metadata:
+  name: cmpe-default
+
+# Active ModerationGraph definitions. Only graphs listed here are applied to
+# the cluster and considered by the controller — files in pipelines/ that are
+# not listed are ignored.
+pipelines:
+  - name: text-pipeline-v1
+    file: pipelines/text-pipeline-v1.yaml
+    modality: text
+
+  - name: text-pipeline-v2
+    file: pipelines/text-pipeline-v2.yaml
+    modality: text
+
+  - name: image-pipeline-v1
+    file: pipelines/image-pipeline-v1.yaml
+    modality: image
+
+# Split topology per modality. Each modality has a `stable` slot (required)
+# and an optional `canary` slot. Weights are the default values applied at
+# first install; runtime changes are made via the canary API and live in the
+# rendered pipeline_state ConfigMap.
+splits:
+  text:
+    stable:
+      pipeline: text-pipeline-v1
+      weight: 100
+    canary:
+      pipeline: text-pipeline-v2
+      weight: 0
+
+  image:
+    stable:
+      pipeline: image-pipeline-v1
+      weight: 100

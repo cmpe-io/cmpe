@@ -1,0 +1,19 @@
+# Default StorageClass backed by the EBS CSI driver (installed as an EKS addon
+# by terraform_k8s_eks). EKS 1.23+ removed the in-tree aws-ebs provisioner, so
+# the default gp2 class that EKS still ships is non-functional for new PVCs.
+#
+# We mark this gp3 class as the cluster default so PVCs without an explicit
+# storageClassName (e.g. the Prometheus PVC) bind here.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+parameters:
+  type: gp3
+  encrypted: "true"

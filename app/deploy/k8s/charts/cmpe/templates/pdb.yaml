@@ -1,0 +1,48 @@
+{{- if .Values.pdb.enabled }}
+# PodDisruptionBudgets. With minAvailable=1, k8s refuses to evict the last pod of
+# a Deployment during a voluntary disruption (node drain, cluster upgrade).
+# Pair with HPA (hpa.yaml) so the cluster can scale up a replacement first.
+
+{{- range $name, $svc := .Values.core }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 6 }}
+{{- end }}
+
+{{- range $name, $a := .Values.analyzers }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 6 }}
+{{- end }}
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" . "name" "cmpe-controller") | nindent 6 }}
+{{- end }}

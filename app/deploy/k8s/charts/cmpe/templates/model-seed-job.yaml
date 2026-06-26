@@ -1,0 +1,66 @@
+{{- /*
+  Pre-install / pre-upgrade hook Job that seeds HuggingFace models into S3 once,
+  before any analyzer pod tries to fetch its model. Idempotent — download_model.py
+  treats S3 metadata.yaml as the completion marker and skips models already there,
+  so re-runs (every helm upgrade) are cheap.
+
+  Hook weight -5 runs AFTER the IRSA ServiceAccount (weight -10) so the Job can
+  assume the role. Helm waits for the Job to complete before applying the rest of
+  the release, so analyzer pods never start before their models are in S3.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cmpe-model-seed
+  annotations:
+    "helm.sh/hook": "pre-install,pre-upgrade"
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": "before-hook-creation"
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        {{- include "cmpe.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ .Values.aws.irsa.seed.serviceAccountName }}
+      {{- include "cmpe.imagePullSecrets" . | nindent 6 }}
+      {{- include "cmpe.podSecurityContext" . | nindent 6 }}
+      containers:
+        - name: seed
+          image: {{ include "cmpe.image" (list "cmpe-model-pull" .) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: S3_BUCKET
+              value: {{ .Values.s3.bucket | quote }}
+            - name: S3_PREFIX
+              value: {{ .Values.s3.prefix | quote }}
+            - name: AWS_DEFAULT_REGION
+              value: {{ .Values.aws.region | quote }}
+            - name: HF_HOME
+              value: /tmp/hf
+            - name: HF_HUB_DISABLE_TELEMETRY
+              value: "1"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              {{- range $name, $a := $.Values.analyzers }}
+              {{- if $a.model.pull }}
+              echo "=== {{ $a.model.name }}:{{ $a.model.version }} ==="
+              python -m scripts.download_model --s3-upload --model {{ $a.model.name | quote }} --version {{ $a.model.version | quote }}
+              {{- end }}
+              {{- end }}
+              echo "Seed complete."
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /tmp/hf
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits:   {cpu: 2,    memory: 3Gi}
+      volumes:
+        - name: hf-cache
+          emptyDir: {sizeLimit: 5Gi}

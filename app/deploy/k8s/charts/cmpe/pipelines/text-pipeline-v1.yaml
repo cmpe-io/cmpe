@@ -1,0 +1,35 @@
+# Active pipeline registered in manifest.yaml (chart root). Modality and
+# split role/weight are configured in the manifest, not here.
+apiVersion: cmpe.io/v1alpha1
+kind: ModerationGraph
+metadata:
+  name: text-pipeline-v1
+  labels:
+    app.kubernetes.io/part-of: cmpe
+spec:
+  modality: text
+  nodes:
+    moderation-bert-v1:
+      analyzer: moderation-bert-v1-analyzer
+      model: moderation-bert
+      version: "1"
+      order: 1
+      required: false
+    text-toxicity-v1:
+      analyzer: text-toxicity-v1-analyzer
+      model: text-toxicity
+      version: "1"
+      order: 2
+      required: true
+    roberta-hate-v1:
+      analyzer: roberta-hate-v1-analyzer
+      model: roberta-hate
+      version: "1"
+      order: 3
+      required: false
+    roberta-offensive-v1:
+      analyzer: roberta-offensive-v1-analyzer
+      model: roberta-offensive
+      version: "1"
+      order: 4
+      required: false

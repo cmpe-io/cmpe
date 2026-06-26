@@ -1,0 +1,37 @@
+# Headlamp on http://<NLB>/headlamp behind the same ingress-nginx.
+#
+# Subpath cookie auth was fixed in Headlamp v0.37.0; older versions return
+# "Error authenticating" on subpath. The chart's appVersion is pinned by the
+# chart maintainer — set image.tag explicitly to be safe (see README).
+
+config:
+  baseURL: /headlamp
+
+ingress:
+  enabled: true
+  ingressClassName: nginx
+  hosts:
+    - paths:
+        - path: /headlamp
+          type: Prefix
+# The chart only emits one Ingress; to also catch a bare /headlamp (no slash)
+# and redirect it to /headlamp/, apply deploy/k8s/monitoring/headlamp-redirect.yaml
+# separately. Both ride the same ingress-nginx controller / NLB.
+
+# Service stays ClusterIP — exposed only through the ingress above.
+service:
+  type: ClusterIP
+
+# RBAC: bind the chart's ServiceAccount to cluster-admin so the SA token shown
+# at sign-in actually has cluster-wide read/write. Dev-quality (anyone with
+# the token = cluster admin). For a real deployment use OIDC.
+serviceAccount:
+  create: true
+
+clusterRoleBinding:
+  create:          true
+  clusterRoleName: cluster-admin
+
+resources:
+  requests: {cpu: 50m,  memory: 64Mi}
+  limits:   {cpu: 200m, memory: 256Mi}

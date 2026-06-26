@@ -1,0 +1,13 @@
+{{- /*
+  Renders manifest.yaml into a ConfigMap mounted by the controller and the
+  control-plane. Single source of truth for active pipelines and split topology.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cmpe-manifest
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+data:
+  manifest.yaml: |
+{{ .Files.Get "manifest.yaml" | indent 4 }}

@@ -1,0 +1,193 @@
+# Content Moderation Policy Rules
+# Signals are canonical labels emitted by fusion (MAX-aggregated from the
+# analyzers). All 14 active signals from the current model set are covered
+# below. Rules evaluate in order; first match wins.
+# Actions: allow | limit | age-gate | human-review | remove
+
+rules:
+
+  # ── Hard removes ──────────────────────────────────────────────────────────
+
+  - id: remove_targeted_abuse
+    condition:
+      signal: targeted_abuse
+      op: gte
+      value: 0.9
+    action: remove
+
+  - id: remove_hate
+    condition:
+      signal: hate
+      op: gte
+      value: 0.85
+    action: remove
+
+  - id: remove_hate_categorized
+    # Any specific hate_* subcategory at high confidence.
+    condition:
+      any:
+        - signal: hate_gender
+          op: gte
+          value: 0.85
+        - signal: hate_race
+          op: gte
+          value: 0.85
+        - signal: hate_sexuality
+          op: gte
+          value: 0.85
+        - signal: hate_religion
+          op: gte
+          value: 0.85
+        - signal: hate_origin
+          op: gte
+          value: 0.85
+        - signal: hate_disability
+          op: gte
+          value: 0.85
+        - signal: hate_age
+          op: gte
+          value: 0.85
+    action: remove
+
+  - id: remove_threat
+    condition:
+      signal: threat
+      op: gte
+      value: 0.85
+    action: remove
+
+  - id: remove_graphic_violence
+    condition:
+      signal: graphic_violence
+      op: gte
+      value: 0.7
+    action: remove
+
+  - id: remove_self_harm
+    condition:
+      signal: self_harm
+      op: gte
+      value: 0.7
+    action: remove
+
+  - id: remove_sexual_content
+    condition:
+      signal: sexual_content
+      op: gte
+      value: 0.85
+    action: remove
+
+  - id: remove_nudity
+    condition:
+      signal: nudity
+      op: gte
+      value: 0.95
+    action: remove
+
+  - id: remove_toxicity
+    condition:
+      signal: toxicity
+      op: gte
+      value: 0.9
+    action: remove
+
+  # ── Human review ──────────────────────────────────────────────────────────
+
+  - id: review_targeted_abuse
+    condition:
+      signal: targeted_abuse
+      op: gte
+      value: 0.7
+    action: human-review
+
+  - id: review_hate
+    condition:
+      signal: hate
+      op: gte
+      value: 0.5
+    action: human-review
+
+  - id: review_hate_categorized
+    condition:
+      any:
+        - signal: hate_gender
+          op: gte
+          value: 0.6
+        - signal: hate_race
+          op: gte
+          value: 0.6
+        - signal: hate_sexuality
+          op: gte
+          value: 0.6
+        - signal: hate_religion
+          op: gte
+          value: 0.6
+        - signal: hate_origin
+          op: gte
+          value: 0.6
+        - signal: hate_disability
+          op: gte
+          value: 0.6
+        - signal: hate_age
+          op: gte
+          value: 0.6
+    action: human-review
+
+  - id: review_threat
+    condition:
+      signal: threat
+      op: gte
+      value: 0.5
+    action: human-review
+
+  - id: review_graphic_violence
+    condition:
+      signal: graphic_violence
+      op: gte
+      value: 0.5
+    action: human-review
+
+  - id: review_self_harm
+    condition:
+      signal: self_harm
+      op: gte
+      value: 0.5
+    action: human-review
+
+  - id: review_toxicity
+    condition:
+      signal: toxicity
+      op: gte
+      value: 0.7
+    action: human-review
+
+  # ── Age-gate (mature content, not removed) ────────────────────────────────
+
+  - id: age_gate_sexual
+    condition:
+      any:
+        - signal: sexual_content
+          op: gte
+          value: 0.5
+        - signal: nudity
+          op: gte
+          value: 0.7
+    action: age-gate
+
+  # ── Limit (soft restriction, e.g. reduced reach) ──────────────────────────
+
+  - id: limit_toxicity
+    condition:
+      signal: toxicity
+      op: gte
+      value: 0.5
+    action: limit
+
+  # ── Default ───────────────────────────────────────────────────────────────
+
+  - id: allow_all
+    condition:
+      signal: toxicity
+      op: lt
+      value: 1.1
+    action: allow

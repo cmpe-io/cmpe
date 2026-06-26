@@ -1,0 +1,108 @@
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+.eggs/
+.installed.cfg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+build/
+dist/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ── Terraform ───────────────────────────────────────────────────────────────
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# ── Helm ────────────────────────────────────────────────────────────────────
+charts/*.tgz
+**/charts/*.tgz
+Chart.lock
+.helm/
+*.helm.release.yaml
+
+# ── Kubernetes / kubectl ────────────────────────────────────────────────────
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+
+# ── Docker ──────────────────────────────────────────────────────────────────
+.docker/
+docker-compose.override.yml
+
+# ── IDE / Editor ────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+.project
+.pydevproject
+.settings/
+
+# ── OS ──────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Local environment overrides ─────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.local.yaml
+*.local.yml
+
+# ── Logs and runtime ────────────────────────────────────────────────────────
+*.log
+logs/
+*.pid
+
+# ── ML / model artifacts (downloaded into S3, not the repo) ─────────────────
+models/**/*.safetensors
+models/**/*.bin
+models/**/*.pt
+models/**/*.pth
+models/**/*.onnx
+models/**/*.h5
+models/**/snapshots/
+models/**/blobs/
+models/**/refs/
+
+# ── HuggingFace cache (when running download_model.py locally) ──────────────
+.cache/huggingface/
+hf-cache/
+
+# ── Test artifacts ──────────────────────────────────────────────────────────
+.test-output/
+test-results/
+*.test

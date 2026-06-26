@@ -1,0 +1,12 @@
+# cmpe-pipeline is NOT here — it is owned by the controller, which renders it
+# from the ModerationGraph CRs (see templates/controller.yaml + services/controller).
+# Only the policy ConfigMap is chart-managed (policy is not part of the graph CR).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cmpe-policy
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+data:
+  policy.yaml: |
+{{ .Files.Get "files/policy.yaml" | indent 4 }}

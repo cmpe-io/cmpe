@@ -1,0 +1,13 @@
+{{- /*
+  Apply only the ModerationGraph definitions referenced in manifest.yaml. The
+  manifest is the single source of truth for which graphs are active; files in
+  pipelines/ that aren't listed are ignored. Each manifest.pipelines[i].file
+  must point to a YAML file in this chart.
+*/ -}}
+{{- if .Values.controller.enabled }}
+{{- $manifest := .Files.Get "manifest.yaml" | fromYaml }}
+{{- range $p := $manifest.pipelines }}
+---
+{{ $.Files.Get $p.file }}
+{{- end }}
+{{- end }}

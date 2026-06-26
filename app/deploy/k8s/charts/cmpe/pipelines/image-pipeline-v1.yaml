@@ -1,0 +1,24 @@
+# Primary image moderation graph (OCR + NSFW).
+apiVersion: cmpe.io/v1alpha1
+kind: ModerationGraph
+metadata:
+  name: image-pipeline-v1
+  labels:
+    app.kubernetes.io/part-of: cmpe
+spec:
+  modality: image
+  nodes:
+    ocr-v1:
+      analyzer: ocr-v1-analyzer
+      model: ocr
+      version: "1"
+      order: 1
+      required: false
+      timeoutSeconds: 15
+    image-nsfw-v1:
+      analyzer: image-nsfw-v1-analyzer
+      model: image-nsfw
+      version: "1"
+      order: 2
+      required: false
+      timeoutSeconds: 15

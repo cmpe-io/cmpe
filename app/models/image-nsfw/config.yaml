@@ -1,0 +1,18 @@
+source: AdamCodd/vit-base-nsfw-detector
+type: transformers-image
+signals:
+  - nudity
+  - sexual_content
+  - graphic_violence
+
+versions:
+  "1":
+    node_id: image-nsfw-v1
+    analyzer_id: image-nsfw-v1-analyzer
+    graph: image-pipeline
+    order: 2
+    enabled: false
+    condition: null
+    depends_on: []
+    timeout_s: 15.0
+    required: false

@@ -1,0 +1,20 @@
+{{- /*
+  Ships the CMPE operational dashboard as a labeled ConfigMap. The Grafana
+  sidecar in the monitoring stack (searchNamespace: ALL, label: grafana_dashboard)
+  picks it up automatically — no manual import.
+
+  Source of truth: dashboards/cmpe-stats.json in this chart. To update the
+  dashboard, export the JSON from Grafana UI and replace that file; helm
+  upgrade redeploys it. Any in-UI edits to the dashboard will be overwritten
+  on next upgrade.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cmpe-grafana-dashboard
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  cmpe-stats.json: |
+{{ .Files.Get "dashboards/cmpe-stats.json" | indent 4 }}

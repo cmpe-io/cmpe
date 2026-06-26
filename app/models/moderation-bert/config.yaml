@@ -1,0 +1,14 @@
+source: ifmain/ModerationBERT-En-02
+type: transformers
+
+versions:
+  "1":
+    node_id: moderation-bert-v1
+    analyzer_id: moderation-bert-v1-analyzer
+    graph: text-pipeline
+    order: 6
+    enabled: false
+    condition: null
+    depends_on: []
+    timeout_s: 10.0
+    required: false

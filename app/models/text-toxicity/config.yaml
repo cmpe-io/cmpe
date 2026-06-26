@@ -1,0 +1,14 @@
+source: unitary/toxic-bert
+type: transformers
+
+versions:
+  "1":
+    node_id: text-toxicity-v1
+    analyzer_id: text-toxicity-v1-analyzer
+    graph: text-pipeline
+    order: 1
+    enabled: false
+    condition: null
+    depends_on: []
+    timeout_s: 10.0
+    required: true

@@ -1,0 +1,107 @@
+# Values for the prometheus-community/kube-prometheus-stack Helm chart.
+# Goal: Grafana on http://<NLB>/grafana, Prometheus UI on http://<NLB>/prometheus,
+# both via the existing ingress-nginx (same NLB, no second LoadBalancer).
+#
+# Picks up ServiceMonitors created by other charts (e.g. cmpe) cluster-wide.
+# Alertmanager disabled — out of scope for now.
+
+crds:
+  enabled: true
+
+alertmanager:
+  enabled: false
+
+# ── Prometheus ──────────────────────────────────────────────────────────────────
+prometheus:
+  prometheusSpec:
+    # Scrape every ServiceMonitor / PodMonitor in the cluster, not just those with
+    # the Helm-release label — required for the cmpe chart's ServiceMonitor to be
+    # discovered automatically.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelector: {}
+    podMonitorSelectorNilUsesHelmValues:    false
+    podMonitorSelector: {}
+    ruleSelectorNilUsesHelmValues:          false
+    ruleSelector: {}
+    probeSelectorNilUsesHelmValues:         false
+    probeSelector: {}
+
+    # Serve at /prometheus so it can sit behind the same ingress as Grafana.
+    routePrefix: /prometheus
+    externalUrl: /prometheus
+
+    # Stateful storage: EBS PVC, kept across pod restarts and rescheduling within
+    # the same AZ. The EKS-default EBS CSI driver provisions automatically using
+    # the cluster's default StorageClass (gp2 in EKS by default; to use gp3, create
+    # a StorageClass and set storageClassName below).
+    # Single replica + ReadWriteOnce — for HA Prometheus use Thanos / Cortex.
+    retention: 30d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits:   {cpu: 1,    memory: 1Gi}
+
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    paths:    ["/prometheus"]
+    pathType: Prefix
+
+# ── Grafana ────────────────────────────────────────────────────────────────────
+grafana:
+  adminUser: admin
+  # Standard dev default. Grafana sits on a public NLB — change for any real use:
+  # helm upgrade ... --set grafana.adminPassword=...
+  adminPassword: admin
+
+  # Subpath wiring. Grafana 9+ derives the host from the X-Forwarded-* headers
+  # the ingress sets; a relative root_url is enough and keeps the config
+  # host-agnostic (works behind any NLB DNS).
+  "grafana.ini":
+    server:
+      serve_from_sub_path: true
+      root_url: "/grafana/"
+
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    path:     /grafana
+    pathType: Prefix
+
+  # No persistence — dashboards/users reset on restart. Provisioned dashboards
+  # (shipped as ConfigMaps with label grafana_dashboard=1) survive automatically.
+  persistence:
+    enabled: false
+
+  # Sidecar that auto-loads dashboards from ConfigMaps with label grafana_dashboard=1
+  # in any namespace. Drop a labeled ConfigMap with a JSON dashboard, sidecar reloads.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+
+  # Default cluster / node dashboards from the stack stay enabled (they're free
+  # and useful — pipeline-comparison dashboard will be added later as a labeled
+  # ConfigMap).
+  defaultDashboardsEnabled: true
+
+  # Without enough guaranteed CPU Grafana's liveness probe times out under
+  # cluster load (kubelet throttles the container) — symptoms are periodic
+  # 502/503s. 200m baseline + 1 CPU burst covers dashboard rendering bursts.
+  resources:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits:   {cpu: 1,    memory: 512Mi}
+
+# ── Cluster-level exporters (kept default) ─────────────────────────────────────
+# kube-state-metrics + node-exporter ship enabled; they power the default
+# node/cluster dashboards. No need to tune for our scale.

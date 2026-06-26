@@ -1,0 +1,44 @@
+{{- if .Values.rbac.enabled }}
+# Dedicated ServiceAccount and Role for the control-plane Deployment so it can
+# patch ModerationGraph CRs (the canary API). Same least-privilege pattern as
+# the IRSA seed/reader split: this SA gets ONLY what control-plane needs, not
+# what other core services need (which is nothing — they stay on default).
+#
+# Bound at namespace scope, not cluster-scope, since all CMPE CRs live in one ns.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cmpe-control-plane
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cmpe-control-plane
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["cmpe.io"]
+    resources: ["moderationgraphs"]
+    verbs: ["get", "list"]
+  # Canary API patches the rendered pipeline_state ConfigMap.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["cmpe-pipeline", "cmpe-manifest"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cmpe-control-plane
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind:     Role
+  name:     cmpe-control-plane
+subjects:
+  - kind: ServiceAccount
+    name: cmpe-control-plane
+{{- end }}

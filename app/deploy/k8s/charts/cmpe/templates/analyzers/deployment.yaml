@@ -1,0 +1,116 @@
+{{- range $name, $a := .Values.analyzers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+    {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 4 }}
+    cmpe.role: analyzer
+    cmpe.model: {{ $a.model.name }}
+spec:
+  replicas: {{ $a.replicas | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 8 }}
+        cmpe.role: analyzer
+        cmpe.model: {{ $a.model.name }}
+    spec:
+      {{- include "cmpe.imagePullSecrets" $ | nindent 6 }}
+      {{- include "cmpe.podSecurityContext" $ | nindent 6 }}
+      {{- if $a.model.pull }}
+      # IRSA ServiceAccount: init container's aws s3 sync uses temporary creds
+      # injected by the EKS Pod Identity webhook (no static keys).
+      serviceAccountName: {{ $.Values.aws.irsa.reader.serviceAccountName }}
+      initContainers:
+        # Sync this analyzer's model from S3 into a shared emptyDir before the
+        # analyzer container starts. The cmpe-model-seed Job (pre-install hook)
+        # has already populated S3 from HuggingFace at this point.
+        - name: model-fetch
+          image: public.ecr.aws/aws-cli/aws-cli:2.15.18
+          # The aws-cli image doesn't have an entry in /etc/passwd for UID 1000,
+          # so $HOME resolves to / and aws-cli's first write to ~/.aws/ fails
+          # with Permission denied. Point HOME at /tmp (always writable, tmpfs-ish).
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_DEFAULT_REGION
+              value: {{ $.Values.aws.region | quote }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              SRC="s3://{{ $.Values.s3.bucket }}/{{ $.Values.s3.prefix }}/{{ $a.model.name }}/{{ $a.model.version }}/"
+              DEST="/models/{{ $a.model.name }}/{{ $a.model.version }}/"
+              mkdir -p "$DEST"
+              echo "aws s3 sync $SRC -> $DEST"
+              aws s3 sync "$SRC" "$DEST"
+              test -f "$DEST/metadata.yaml"
+              # Integrity check: download_model.py writes checksums.txt as part of
+              # upload_to_s3, before metadata.yaml. With set -e, a checksum mismatch
+              # exits the init container non-zero and the pod fails to start.
+              if [ -f "$DEST/checksums.txt" ]; then
+                echo "Verifying SHA256 checksums..."
+                cd "$DEST" && sha256sum -c checksums.txt
+              else
+                echo "WARN: no checksums.txt in S3 — skipping integrity check"
+              fi
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "cmpe.image" (list $a.image $) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8000
+          env:
+            - name: LOG_LEVEL
+              value: {{ $.Values.logLevel | quote }}
+            - name: MODEL_NAME
+              value: {{ $a.model.name | quote }}
+            - name: MODEL_VERSION
+              value: {{ $a.model.version | quote }}
+            - name: MODEL_ROOT
+              value: /models
+            - name: CONTROL_PLANE_URL
+              value: http://control-plane:8000
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cmpe-admin
+                  key: ADMIN_TOKEN
+            {{- range $k, $v := $a.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          {{- if $a.model.pull }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+          {{- end }}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 30      # ~5 min for model load
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            {{- toYaml (default $.Values.resources.analyzer $a.resources) | nindent 12 }}
+      {{- if $a.model.pull }}
+      volumes:
+        - name: models
+          emptyDir: {}
+      {{- end }}
+{{- end }}

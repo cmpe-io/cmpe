@@ -1,0 +1,14 @@
+source: cardiffnlp/twitter-roberta-base-hate-latest-st
+type: transformers
+
+versions:
+  "1":
+    node_id: roberta-hate-v1
+    analyzer_id: roberta-hate-v1-analyzer
+    graph: text-pipeline
+    order: 3
+    enabled: false
+    condition: null
+    depends_on: []
+    timeout_s: 10.0
+    required: false

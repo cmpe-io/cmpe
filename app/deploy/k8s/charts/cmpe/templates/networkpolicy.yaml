@@ -1,0 +1,153 @@
+{{- if .Values.networkPolicy.enabled }}
+# NetworkPolicies for the cmpe namespace.
+#
+# Strategy: default-deny ingress AND egress for every pod in the namespace,
+# then layer on five "allow" policies. NetworkPolicies are additive — a packet
+# is permitted if ANY policy allows it.
+#
+# IMPORTANT — DNS is a common trap.
+# A default-deny egress policy blocks pod-to-CoreDNS traffic, so service
+# names stop resolving and everything looks broken. The `allow-dns` policy
+# below is non-negotiable; if you disable it, expect ImagePullBackOff-like
+# symptoms but for in-cluster Service lookups.
+#
+# Requires a CNI that enforces NetworkPolicies. AWS VPC CNI does — but ONLY
+# when the env var ENABLE_NETWORK_POLICY=true is set on the aws-node DaemonSet,
+# which has been the default since EKS 1.27.
+
+# ── 1. Default deny (in + out) for everything in the namespace ────────────────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# ── 2. Allow DNS egress to CoreDNS (kube-system) for ALL pods ─────────────────
+# Without this, no Service name resolves and the cluster looks dead from inside
+# the namespace. UDP 53 is the hot path; TCP 53 is the fallback for large replies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# ── 3. Allow ingress-nginx → orchestrator + control-plane on :8000 ────────────
+# External traffic enters the cluster through ingress-nginx in its own namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-ingress-nginx
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["orchestrator", "control-plane"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+
+---
+# ── 4. Allow Prometheus (monitoring ns) to scrape /metrics on every pod ───────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8080  # cmpe-controller /healthz/metrics
+
+---
+# ── 5. Intra-namespace pod-to-pod on :8000 ────────────────────────────────────
+# Covers orchestrator → analyzers / fusion / policy-engine, controller → orchestrator
+# (the hot-reload fan-out), control-plane → orchestrator. Coarse but readable.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector: {}   # any pod in this namespace
+  egress:
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8080
+
+---
+# ── 6. HTTPS egress for S3, HuggingFace, k8s API ──────────────────────────────
+# - Analyzer init containers (aws s3 sync) talk to S3 on 443.
+# - The seed Job pulls models from HuggingFace on 443.
+# - The cmpe-controller talks to the k8s API server (in-cluster), also 443.
+# Coarse "anywhere on 443" is the pragmatic choice — narrowing to S3 prefix
+# requires PrefixList lookups that change.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-https-egress
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+{{- end }}

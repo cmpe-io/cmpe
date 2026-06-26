@@ -1,0 +1,66 @@
+{{- if .Values.hpa.enabled }}
+# HorizontalPodAutoscalers for analyzers and the orchestrator. CPU-based scaling
+# on the resource requests defined in values.yaml. Requires metrics-server in
+# the cluster — install with `make k8s-hpa-source` (or via your platform's
+# preferred mechanism). Without metrics-server, HPA stays in "unknown" state
+# and never scales.
+#
+# Per-component overrides live under hpa.<component>: { minReplicas, maxReplicas,
+# targetCPU }. Defaults come from hpa.defaults.
+#
+# Pair with the PDBs in pdb.yaml so scale-down + node drain never takes
+# everyone offline at once.
+
+{{- $defaults := .Values.hpa.defaults }}
+
+# orchestrator: the hot-path entrypoint, scales with request load.
+{{- with index .Values.hpa.overrides "orchestrator" | default dict }}
+{{- $cfg := merge . $defaults }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: orchestrator
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: orchestrator
+  minReplicas: {{ $cfg.minReplicas }}
+  maxReplicas: {{ $cfg.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $cfg.targetCPU }}
+{{- end }}
+
+{{- range $name, $a := .Values.analyzers }}
+{{- $cfg := merge (index $.Values.hpa.overrides $name | default dict) $defaults }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $cfg.minReplicas }}
+  maxReplicas: {{ $cfg.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $cfg.targetCPU }}
+{{- end }}
+{{- end }}

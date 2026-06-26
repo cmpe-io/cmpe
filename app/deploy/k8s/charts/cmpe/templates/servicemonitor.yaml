@@ -1,0 +1,23 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+# Requires the ServiceMonitor CRD from kube-prometheus-stack.
+# Selects every Service in this release (one SM, scales with the release).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cmpe
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames: [{{ .Release.Namespace }}]
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: cmpe
+  endpoints:
+    - port: http
+      # FastAPI mounts prometheus_client at /metrics — the actual route is /metrics/
+      # and a request to /metrics returns 302 to /metrics/. Prometheus follows the
+      # redirect, but pointing straight at /metrics/ avoids the extra hop.
+      path: /metrics/
+      interval: 30s
+{{- end }}

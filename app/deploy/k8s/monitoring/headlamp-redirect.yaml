@@ -1,0 +1,28 @@
+# Catches a bare /headlamp (no trailing slash) and redirects to /headlamp/.
+# Headlamp with config.baseURL=/headlamp 404s on the slashless form, and the
+# chart's Ingress only matches /headlamp* as Prefix — separate Ingress with the
+# `permanent-redirect` annotation is the standard fix when snippet annotations
+# are disabled in ingress-nginx (default since CVE-2025-1974).
+#
+# Apply manually after `helm install headlamp ...`:
+#   kubectl apply -f deploy/k8s/monitoring/headlamp-redirect.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: headlamp-slash-redirect
+  namespace: monitoring
+  annotations:
+    nginx.ingress.kubernetes.io/permanent-redirect: /headlamp/
+    nginx.ingress.kubernetes.io/permanent-redirect-code: "301"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /headlamp
+            pathType: Exact
+            backend:
+              service:
+                name: headlamp
+                port:
+                  number: 80

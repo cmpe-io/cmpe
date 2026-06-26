@@ -1,0 +1,249 @@
+# ── Image source ──────────────────────────────────────────────────────────────
+image:
+  registry: ghcr.io
+  org: cmpe-io
+  # Versioned, immutable tag. Override per release:
+  #   make k8s-images   IMAGE_TAG=v1.1
+  #   make k8s-upgrade  IMAGE_TAG=v1.1
+  # A new tag triggers a rolling update — no kubectl rollout restart needed.
+  tag: v1.0
+  pullPolicy: IfNotPresent
+
+# GHCR packages are PUBLIC → no pull secret needed. If you later make them private:
+#   kubectl -n cmpe create secret docker-registry ghcr-cmpe \
+#     --docker-server=ghcr.io --docker-username=<gh-user> \
+#     --docker-password=<PAT-with-read:packages>
+#   then set:  imagePullSecrets: [{name: ghcr-cmpe}]
+imagePullSecrets: []
+
+logLevel: INFO
+
+# ── Admin auth (rendered into the cmpe-admin Secret by the chart) ───────────────
+admin:
+  token: changeme             # CHANGE THIS. Consumed by control-plane + analyzers.
+
+# ── AWS / IRSA / S3 ─────────────────────────────────────────────────────────────
+# Analyzers fetch model weights from S3 via an init-container (`aws s3 sync`).
+# Each pod runs as a ServiceAccount annotated with an IAM role ARN; the AWS SDK
+# picks the role up via the EKS Pod Identity webhook (no static keys).
+#
+# Two roles are required (see irsa.seed / irsa.reader below). Both MUST be
+# provided — the chart fails fast in serviceaccount.yaml if either is empty.
+aws:
+  region: us-west-2
+  # Two ServiceAccounts with separate IAM roles (least-privilege):
+  #   seed   — used by the model-seed Job; needs s3:Put+Get on the bucket.
+  #   reader — used by analyzer init containers (aws s3 sync); read-only.
+  # Role ARNs come from terraform outputs:
+  #   --set aws.irsa.seed.roleArn=$(terraform output -raw s3_seed_irsa_role_arn) \
+  #   --set aws.irsa.reader.roleArn=$(terraform output -raw s3_reader_irsa_role_arn)
+  irsa:
+    seed:
+      serviceAccountName: cmpe-s3-seed
+      roleArn: ""
+    reader:
+      serviceAccountName: cmpe-s3-reader
+      roleArn: ""
+
+s3:
+  bucket: cmpe-io
+  prefix: models
+
+# ── Model seed Job (pre-install / pre-upgrade Helm hook) ────────────────────────
+# Downloads each model in `analyzers[*].model.pull=true` from HuggingFace into
+# s3://{s3.bucket}/{s3.prefix}/<name>/<version>/. Idempotent: a final
+# metadata.yaml marker makes a re-run skip already-seeded models.
+seed:
+  image: cmpe-model-pull
+  resources:
+    requests: {cpu: 200m,  memory: 512Mi}
+    limits:   {cpu: "1",   memory: 1Gi}
+
+# ── Monitoring ──────────────────────────────────────────────────────────────────
+# Emits a ServiceMonitor that Prometheus picks up to scrape /metrics on every
+# cmpe service. Requires the ServiceMonitor CRD from kube-prometheus-stack —
+# install the monitoring stack BEFORE this chart (see deploy/k8s/README.md).
+monitoring:
+  serviceMonitor:
+    enabled: true
+
+# ── Pipeline controller (kopf operator) ─────────────────────────────────────────
+# Watches ModerationGraph CRs and renders the cmpe-pipeline ConfigMap, then
+# reloads the orchestrator. When enabled, the chart ships the CRs and the
+# controller owns the ConfigMap (it is not chart-managed).
+controller:
+  enabled: true
+  image: cmpe-controller
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits:   {cpu: 250m, memory: 256Mi}
+
+# ── Default resources (override per service/analyzer below if needed) ───────────
+# CPU is the primary scaling dimension; memory requests reflect observed
+# steady-state working set so the scheduler doesn't over-pack nodes.
+resources:
+  core:
+    requests: {cpu: 50m,  memory: 256Mi}
+    limits:   {cpu: 500m, memory: 512Mi}
+  analyzer:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits:   {cpu: "1",  memory: 2Gi}
+
+# ── Core services ───────────────────────────────────────────────────────────────
+# Service name == map key (other services resolve each other by these names).
+core:
+  orchestrator:
+    image: cmpe-orchestrator
+    replicas: 1
+    mountPipeline: true       # mounts pipeline ConfigMap at /state (orchestrator reads it)
+    env:
+      FUSION_URL: http://fusion:8000
+      POLICY_URL: http://policy-engine:8000
+      STATE_FILE: /state/pipeline_state.yaml
+      # DATABASE_URL intentionally unset — timescaledb deferred (drift logging off).
+
+  fusion:
+    image: cmpe-fusion
+    replicas: 1
+
+  policy-engine:
+    image: cmpe-policy-engine
+    replicas: 1
+    mountPolicy: true         # mounts policy ConfigMap at /policy/rules
+    env:
+      POLICY_FILE: /policy/rules/policy.yaml
+
+  control-plane:
+    image: cmpe-control-plane
+    replicas: 1
+    mountPipeline: true       # reads /state; writes happen via model_ops (disabled until step 3)
+    needsAdminToken: true
+    env:
+      STATE_FILE: /state/pipeline_state.yaml
+      ORCHESTRATOR_URL: http://orchestrator:8000
+
+# ── Analyzers ─────────────────────────────────────────────────────────────────
+# Service name == analyzer_id (== map key). orchestrator calls http://<key>:8000/analyze.
+# model.pull=true → init-container fetches weights from S3 into an emptyDir at /models.
+# model.pull=false → no fetch (e.g. OCR/easyocr self-downloads weights at runtime).
+analyzers:
+  text-toxicity-v1-analyzer:
+    image: cmpe-text-analyzer
+    replicas: 1
+    model: {name: text-toxicity, version: "1", pull: true}
+    env:
+      BATCH_MAX_SIZE: "16"     # max items per inference batch
+      BATCH_MAX_WAIT_MS: "10"  # max wait (ms) before flushing a partial batch
+
+  moderation-bert-v1-analyzer:
+    image: cmpe-text-analyzer
+    replicas: 1
+    model: {name: moderation-bert, version: "1", pull: true}
+    env:
+      BATCH_MAX_SIZE: "16"
+      BATCH_MAX_WAIT_MS: "10"
+
+  roberta-hate-v1-analyzer:
+    image: cmpe-text-analyzer
+    replicas: 1
+    model: {name: roberta-hate, version: "1", pull: true}
+    env:
+      BATCH_MAX_SIZE: "16"
+      BATCH_MAX_WAIT_MS: "10"
+
+  roberta-offensive-v1-analyzer:
+    image: cmpe-text-analyzer
+    replicas: 1
+    model: {name: roberta-offensive, version: "1", pull: true}
+    env:
+      BATCH_MAX_SIZE: "16"
+      BATCH_MAX_WAIT_MS: "10"
+
+  ocr-v1-analyzer:
+    image: cmpe-ocr-analyzer
+    replicas: 1
+    model: {name: ocr, version: "1", pull: false}
+    env:
+      OCR_ENGINE: easyocr
+      OCR_LANG: en
+    # easyocr is CPU-bound and single-image-per-call — give it a full CPU.
+    # Memory: real working set ~1.3GB (EasyOCR loads detector+recognizer models).
+    resources:
+      requests: {cpu: "1",   memory: 1500Mi}
+      limits:   {cpu: "2",   memory: 2500Mi}
+
+  image-nsfw-v1-analyzer:
+    image: cmpe-image-nsfw-analyzer
+    replicas: 1
+    model: {name: image-nsfw, version: "1", pull: true}
+    env:
+      BATCH_MAX_SIZE: "16"
+      BATCH_MAX_WAIT_MS: "10"
+    # ViT inference is CPU-bound; give a full CPU to keep latency reasonable.
+    # Memory: real working set ~720MB (ViT base model + activations).
+    resources:
+      requests: {cpu: "1",   memory: 1Gi}
+      limits:   {cpu: "2",   memory: 2Gi}
+
+# ── Ingress ─────────────────────────────────────────────────────────────────────
+# No host (test setup): hit the ingress controller's external IP directly.
+# body-size/read-timeout mirror the old gateway-nginx (50m bodies, 120s reads).
+ingress:
+  enabled: true
+  className: nginx
+  host: ""                    # empty = match any host (path-based only)
+  path: /
+  pathType: Prefix
+  proxyBodySize: 50m
+  proxyReadTimeout: "120"
+
+# ── RBAC ────────────────────────────────────────────────────────────────────────
+# When enabled, creates a dedicated ServiceAccount for control-plane with
+# permission to patch ModerationGraph CRs (used by the canary API). Other core
+# services stay on the namespace's default ServiceAccount.
+# Disable only if you manage RBAC externally — the canary API needs CR patch
+# rights to function.
+rbac:
+  enabled: true
+
+# ── PodDisruptionBudgets ────────────────────────────────────────────────────────
+# minAvailable=1 per Deployment keeps service up during voluntary disruptions
+# (node drain, cluster upgrade). Pair with HPA so the cluster can scale up a
+# replacement before evicting the last pod.
+pdb:
+  enabled: true
+
+# ── NetworkPolicy ───────────────────────────────────────────────────────────────
+# Default-deny ingress and egress in the cmpe namespace, then allow:
+#   - DNS to CoreDNS (kube-system) — critical, see networkpolicy.yaml
+#   - ingress-nginx → orchestrator/control-plane :8000
+#   - Prometheus (monitoring ns) → all pods :8000 / :8080
+#   - intra-namespace pod-to-pod on :8000 / :8080
+#   - HTTPS egress (S3, HuggingFace, k8s API)
+# Requires a CNI that enforces NetworkPolicies. AWS VPC CNI does on EKS 1.27+.
+networkPolicy:
+  enabled: true
+
+# ── HorizontalPodAutoscaler ─────────────────────────────────────────────────────
+# Requires metrics-server in the cluster (`make k8s-hpa-source`).
+# CPU-based scaling using the resources.requests from above.
+# Overrides accept any subset of minReplicas/maxReplicas/targetCPU; missing
+# keys fall back to hpa.defaults.
+hpa:
+  enabled: true
+  defaults:
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPU: 70
+  overrides:
+    orchestrator:        {maxReplicas: 10}
+    text-toxicity-v1-analyzer: {}
+    moderation-bert-v1-analyzer: {}
+    roberta-hate-v1-analyzer: {}
+    roberta-offensive-v1-analyzer: {}
+    # Heavy analyzers (1 CPU request each) — cap maxReplicas so HPA doesn't
+    # overflow the cluster. At 1 CPU per pod, 3 replicas is already 3 CPU per
+    # analyzer; 5 replicas would push the cluster over its allocatable CPU on
+    # a 4-node t3.xlarge layout when text-analyzers are also scaling up.
+    ocr-v1-analyzer:        {maxReplicas: 3}
+    image-nsfw-v1-analyzer: {maxReplicas: 3}

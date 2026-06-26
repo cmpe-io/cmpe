@@ -1,0 +1,62 @@
+# Copy to terraform.tfvars and uncomment only what you actually want to
+# override. Defaults live in variables.tf — duplicating them here is what
+# silently broke the kubernetes_version upgrade once already.
+#
+# terraform.tfvars is gitignored.
+
+# ── Region / naming ─────────────────────────────────────────────────────────
+# aws_region   = "us-west-2"
+# cluster_name = "cmpe-eks"
+# environment  = "dev"
+
+# ── Kubernetes version ──────────────────────────────────────────────────────
+# Default in variables.tf is the current supported version. Override only if
+# you must pin to a specific minor.
+# kubernetes_version = "1.34"
+
+# ── API endpoint access (lock to your IP in dev for less exposure) ──────────
+# cluster_endpoint_allowed_cidrs = ["YOUR.IP.HERE/32"]
+
+# ── Extra cluster admins ────────────────────────────────────────────────────
+# The caller who runs `terraform apply` is admin automatically. Add ARNs here
+# for coworkers / CI roles that should also have cluster-admin.
+# cluster_admin_arns = [
+#   "arn:aws:iam::123456789012:user/alice",
+#   "arn:aws:iam::123456789012:role/github-actions-cmpe",
+# ]
+
+# ── Storage ─────────────────────────────────────────────────────────────────
+# S3 bucket names are globally unique. Change if "cmpe-io" is taken.
+# models_bucket_name = "cmpe-io"
+
+# ── Network ─────────────────────────────────────────────────────────────────
+# vpc_cidr            = "10.0.0.0/16"
+# public_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
+# availability_zones  = ["us-west-2a", "us-west-2b"]
+
+# ── Workers (spot node group) ───────────────────────────────────────────────
+# worker_instance_types = ["t3.large"]
+# worker_count          = 2
+# worker_min            = 1
+# worker_max            = 3
+# root_volume_size_gb   = 30
+
+# Pin EKS addon versions for reproducibility. The default values for these are
+# now PINNED in variables.tf (not auto-resolved), so terraform apply will install
+# the exact versions listed below — even if AWS publishes newer ones later.
+# Override here if you need a different combo. Discover current AWS-recommended
+# versions for your kubernetes_version with:
+#
+#   for a in vpc-cni coredns kube-proxy aws-ebs-csi-driver; do
+#     v=$(aws eks describe-addon-versions --kubernetes-version 1.34 --addon-name $a \
+#       --query 'addons[].addonVersions[?compatibilities[0].defaultVersion].addonVersion' \
+#       --output text)
+#     printf "  %-19s = \"%s\"\n" "$a" "$v"
+#   done
+#
+# addon_versions = {
+#   vpc-cni            = "v1.20.5-eksbuild.1"
+#   coredns            = "v1.12.4-eksbuild.10"
+#   kube-proxy         = "v1.34.6-eksbuild.2"
+#   aws-ebs-csi-driver = "v1.61.1-eksbuild.1"
+# }

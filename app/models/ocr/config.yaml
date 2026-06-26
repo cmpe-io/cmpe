@@ -1,0 +1,22 @@
+type: ocr
+engine: easyocr
+lang: en
+supported_formats:
+  - jpeg
+  - png
+  - webp
+  - avif
+  - heic
+  - pdf
+
+versions:
+  "1":
+    node_id: ocr-v1
+    analyzer_id: ocr-v1-analyzer
+    graph: image-pipeline
+    order: 1
+    enabled: false
+    condition: null
+    depends_on: []
+    timeout_s: 15.0
+    required: false

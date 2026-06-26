@@ -1,0 +1,116 @@
+{{- if .Values.controller.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+---
+# Cluster-scoped: CRD discovery + namespace listing (kopf needs these at startup).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-cmpe-controller
+subjects:
+  - kind: ServiceAccount
+    name: cmpe-controller
+    namespace: {{ .Release.Namespace }}
+---
+# Namespaced: the resources the controller actually drives.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["cmpe.io"]
+    resources: ["moderationgraphs", "moderationgraphs/status"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cmpe-controller
+subjects:
+  - kind: ServiceAccount
+    name: cmpe-controller
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cmpe-controller
+  labels:
+    {{- include "cmpe.labels" . | nindent 4 }}
+    {{- include "cmpe.selectorLabels" (dict "ctx" . "name" "cmpe-controller") | nindent 4 }}
+spec:
+  replicas: 1                       # single reconciler; standalone (no peering)
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" . "name" "cmpe-controller") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cmpe.selectorLabels" (dict "ctx" . "name" "cmpe-controller") | nindent 8 }}
+    spec:
+      serviceAccountName: cmpe-controller
+      {{- include "cmpe.imagePullSecrets" . | nindent 6 }}
+      {{- include "cmpe.podSecurityContext" . | nindent 6 }}
+      containers:
+        - name: controller
+          image: {{ include "cmpe.image" (list .Values.controller.image .) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+          ports:
+            - name: healthz
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+{{- end }}

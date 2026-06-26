@@ -1,0 +1,93 @@
+{{- range $name, $svc := .Values.core }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cmpe.labels" $ | nindent 4 }}
+    {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 4 }}
+spec:
+  replicas: {{ $svc.replicas | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cmpe.selectorLabels" (dict "ctx" $ "name" $name) | nindent 8 }}
+    spec:
+      {{- include "cmpe.imagePullSecrets" $ | nindent 6 }}
+      {{- include "cmpe.podSecurityContext" $ | nindent 6 }}
+      {{- if and (eq $name "control-plane") $.Values.rbac.enabled }}
+      # control-plane needs to patch ModerationGraph CRs (canary API). Other
+      # core services stay on the namespace's default SA — least privilege.
+      serviceAccountName: cmpe-control-plane
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "cmpe.image" (list $svc.image $) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8000
+          env:
+            - name: LOG_LEVEL
+              value: {{ $.Values.logLevel | quote }}
+            {{- range $k, $v := $svc.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            {{- if $svc.needsAdminToken }}
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cmpe-admin
+                  key: ADMIN_TOKEN
+            {{- end }}
+          {{- if or $svc.mountPipeline $svc.mountPolicy (eq $name "control-plane") }}
+          volumeMounts:
+            {{- if $svc.mountPipeline }}
+            - name: pipeline
+              mountPath: /state
+              readOnly: true
+            {{- end }}
+            {{- if $svc.mountPolicy }}
+            - name: policy
+              mountPath: /policy/rules
+              readOnly: true
+            {{- end }}
+            {{- if eq $name "control-plane" }}
+            - name: manifest
+              mountPath: /manifest
+              readOnly: true
+            {{- end }}
+          {{- end }}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml $.Values.resources.core | nindent 12 }}
+      {{- if or $svc.mountPipeline $svc.mountPolicy (eq $name "control-plane") }}
+      volumes:
+        {{- if $svc.mountPipeline }}
+        - name: pipeline
+          configMap:
+            name: cmpe-pipeline
+        {{- end }}
+        {{- if $svc.mountPolicy }}
+        - name: policy
+          configMap:
+            name: cmpe-policy
+        {{- end }}
+        {{- if eq $name "control-plane" }}
+        - name: manifest
+          configMap:
+            name: cmpe-manifest
+        {{- end }}
+      {{- end }}
+{{- end }}
